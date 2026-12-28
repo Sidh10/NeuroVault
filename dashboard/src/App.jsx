@@ -15,6 +15,7 @@ function App() {
     shapFeatures, 
     topAnomaly, 
     locked, 
+    idle,
     connectionState, 
     collectorRef 
   } = useNeuroVault(sessionId);
@@ -76,7 +77,7 @@ function App() {
             <div style={{ padding: '1rem', background: 'var(--background)', borderRadius: 6, marginBottom: '1rem' }}>
               <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginBottom: '0.5rem' }}>Latest Inference Observation</div>
               <div style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>
-                {topAnomaly || 'Normal operations'}
+                {idle ? 'No activity, scoring paused' : (topAnomaly || 'Normal operations')}
               </div>
             </div>
 

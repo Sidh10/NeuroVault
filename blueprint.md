@@ -175,14 +175,12 @@
     },
     {
       "type": "keydown",
-      "key": "a",
       "t": 1744147200050,
       "flight_time": 87.3,
       "dwell_time": null
     },
     {
       "type": "keyup",
-      "key": "a",
       "t": 1744147200120,
       "flight_time": null,
       "dwell_time": 70.0

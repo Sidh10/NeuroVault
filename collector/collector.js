@@ -41,7 +41,7 @@ class NeuroCollector {
     this._rafId = null;
 
     // ── Key state ──
-    this._keyDownMap = new Map(); // key → timestamp_ms
+    this._keyDownMap = new Map(); // physical key → timestamp_ms (never leaves the browser)
 
     // ── Scroll state ──
     this._lastScrollTime = 0;
@@ -242,6 +242,8 @@ class NeuroCollector {
 
   /**
    * Keyup handler — computes flight_time_ms from matching keydown.
+   * Only timing is emitted. Never add the key's identity to this event:
+   * it would let the server reconstruct typed text, passwords included.
    */
   _onKeyUp(e) {
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
@@ -256,7 +258,6 @@ class NeuroCollector {
     const evt = {
       type: 'key',
       timestamp_ms: now,
-      key: e.code,
       flight_time_ms: flightTime,
     };
     this._eventBuffer.push(evt);

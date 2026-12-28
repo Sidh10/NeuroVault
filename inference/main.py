@@ -8,7 +8,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from inference.feature_extractor import extract_features, FEATURE_NAMES
+from inference.feature_extractor import extract_features, is_idle, FEATURE_NAMES
 from inference.inference_engine import enroll, score, PROFILES_DIR
 
 app = FastAPI(title="NeuroVault Inference API")
@@ -37,6 +37,18 @@ def get_lock(session_id: str) -> asyncio.Lock:
         locks[session_id] = asyncio.Lock()
     return locks[session_id]
 
+def strip_key_identity(events: list) -> list:
+    """Drop which key was pressed, in case an old cached collector still sends it."""
+    return [{k: v for k, v in e.items() if k != "key"} for e in events if isinstance(e, dict)]
+
+async def broadcast(session_id: str, payload: dict):
+    for ws in list(trust_connections.get(session_id, [])):
+        try:
+            await ws.send_json(payload)
+        except Exception:
+            if ws in trust_connections[session_id]:
+                trust_connections[session_id].remove(ws)
+
 async def scoring_loop(session_id: str):
     logger = logging.getLogger("uvicorn")
     while True:
@@ -54,20 +66,22 @@ async def scoring_loop(session_id: str):
                 # Don't clear buffer if not enrolled, keep accumulating for /enroll
                 continue
                 
-            if not events:
-                events = []
-            
             # Clear buffer since we are going to process it
             buffers[session_id] = []
             
         # Extract and Score (outside lock)
-        import numpy as np
-        if not events:
-            feature_vector = extract_features([])
-        else:
-            feature_vector = extract_features(events)
-            
         try:
+            if is_idle(events):
+                # Nothing to judge. Keep the anomaly count as it was, so going idle
+                # neither locks the owner out nor clears an intruder's record.
+                await broadcast(session_id, {
+                    "idle": True,
+                    "locked": consecutive_anomalies.get(session_id, 0) >= 2,
+                    "window_id": int(time.time() * 1000)
+                })
+                continue
+
+            feature_vector = extract_features(events)
             result = score(session_id, feature_vector)
             t_score = result["trust_score"]
             
@@ -87,22 +101,15 @@ async def scoring_loop(session_id: str):
                 "shap_features": result["shap_features"],
                 "top_anomaly": result["top_anomaly"],
                 "locked": is_locked,
+                "idle": False,
                 "window_id": int(time.time() * 1000)
             }
             
             # Debug via logger
             logger.warning(f"[SCORE] {session_id} - Trust: {t_score} (Locked: {is_locked}) | Top Anomaly: {result['top_anomaly']}")
             
-            if session_id in trust_connections:
-                dead_socks = []
-                for ws in trust_connections[session_id]:
-                    try:
-                        await ws.send_json(payload)
-                    except Exception:
-                        dead_socks.append(ws)
-                for ws in dead_socks:
-                    trust_connections[session_id].remove(ws)
-                    
+            await broadcast(session_id, payload)
+
         except Exception as e:
             logger.error(f"Error scoring {session_id}: {e}")
 
@@ -122,7 +129,7 @@ async def ws_collect(websocket: WebSocket, session_id: str):
             data = await websocket.receive_text()
             try:
                 payload = json.loads(data)
-                events = payload.get("events", [])
+                events = strip_key_identity(payload.get("events", []))
                 if events:
                     async with lock:
                         buffers[session_id].extend(events)
@@ -176,6 +183,13 @@ async def api_enroll(session_id: str):
     if current_window:
         windows.append(current_window)
         
+    # Idle windows are never scored, so they must not shape the profile either
+    windows = [w for w in windows if not is_idle(w)]
+    if not windows:
+        async with lock:
+            buffers[session_id] = events + buffers.get(session_id, [])
+        return {"status": "error", "message": "Not enough activity to enroll. Use the mouse, keyboard or scroll wheel and try again."}
+
     import numpy as np
     feature_matrix = []
     for w in windows:

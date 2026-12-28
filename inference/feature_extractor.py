@@ -16,6 +16,13 @@ FEATURE_NAMES = [
     "movement_entropy"
 ]
 
+# Fewer events than this in a window is treated as idle. A stray mouse nudge or
+# keypress leaves most features at zero, which would score as an intruder.
+MIN_WINDOW_EVENTS = 5
+
+def is_idle(events: List[Dict[str, Any]]) -> bool:
+    return len(events) < MIN_WINDOW_EVENTS
+
 def extract_features(events: List[Dict[str, Any]]) -> np.ndarray:
     if not events:
         return np.zeros(len(FEATURE_NAMES), dtype=float)
@@ -129,7 +136,6 @@ if __name__ == "__main__":
         fake_events.append({
             "type": "key",
             "timestamp_ms": now + 500 + i * 150,
-            "key": "a",
             "flight_time_ms": 70.0 + (i % 4) * 10.0
         })
         

@@ -626,10 +626,9 @@ app = FastAPI(title="NeuroVault", version="1.0.0")
     },
     "KeyEvent": {
       "type": "object",
-      "required": ["type", "key", "t"],
+      "required": ["type", "t"],
       "properties": {
         "type":        { "enum": ["keydown", "keyup"] },
-        "key":         { "type": "string", "description": "Key identifier" },
         "t":           { "type": "integer", "description": "Unix timestamp in ms" },
         "flight_time": { "type": ["number", "null"], "description": "ms since last keyup (keydown only)" },
         "dwell_time":  { "type": ["number", "null"], "description": "ms key was held (keyup only)" }
